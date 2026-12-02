@@ -15,10 +15,7 @@ import logging
 import sqlite3
 import csv
 import shutil
-import smtplib
-import socket
 import tempfile
-import uuid
 import threading
 import unicodedata
 import urllib.parse
@@ -861,13 +858,11 @@ class DataCleaner:
 
 
 # ---------------------------------------------------------------------------
-# 3b. Work Email Finder (domain discovery + pattern guessing + SMTP check)
+# 3b. Email statuses and employer checks
 # ---------------------------------------------------------------------------
 EMAIL_STATUS_VERIFIED = "Verified"
 EMAIL_STATUS_RISKY = "Risky (catch-all)"
-EMAIL_STATUS_UNVERIFIED = "Unverified"
 EMAIL_STATUS_PROFILE = "From profile"
-EMAIL_STATUS_NOT_FOUND = "Not found"
 # Two candidates resolved to the same mailbox (e.g. two "Asha Rao" at Zoho): the server only
 # proves the mailbox exists, not whose it is, so neither can be trusted
 EMAIL_STATUS_SHARED = "Risky (shared name)"
@@ -1127,15 +1122,6 @@ class LeadQualifier:
             re.compile(r"\bpartner\b", re.IGNORECASE),
         ],
     }
-
-    @classmethod
-    def check_open_to_work(
-        cls, headline: str, bio: str, metadata_flag: bool = False
-    ) -> bool:
-        if metadata_flag:
-            return True
-        combined = f"{headline} {bio}"
-        return any(pat.search(combined) for pat in cls.OPEN_TO_WORK_PATTERNS)
 
     @classmethod
     def evaluate(
@@ -1964,24 +1950,6 @@ class LeadDatabase:
         if signal_type == "Open to Work":
             return "Yes - #OpenToWork stated in profile"
         return "Yes"
-
-    @staticmethod
-    def _csv_reason(status: str, reasons: str) -> str:
-        if status == "Qualified":
-            return "All checks passed"
-        items = [r.strip() for r in (reasons or "").split(";") if r.strip()]
-        if status == "Needs Review":
-            return "Role matches; open-to-work not confirmed"
-        nice = {
-            "wrong job title (past role only)": "Role only in a past job",
-            "wrong job title (not in current positions)": "Current title doesn't match",
-            "company name match, not job title": "Matched company name, not job title",
-            "recruiter or hiring manager profile": "Recruiter / hiring profile",
-            "not open to work": "Not open to work",
-            "years of experience out of range": "Experience out of range",
-            "outside requested location": "Outside requested location",
-        }
-        return "; ".join(nice.get(r, r[:1].upper() + r[1:]) for r in items) or "Rejected"
 
     @staticmethod
     def _csv_email_status(email: str, status: str) -> str:

@@ -1,4 +1,3 @@
-import sqlite3
 #!/usr/bin/env python3
 """
 TalentPulse AI - Real-Time Production SaaS Dashboard Server
@@ -1471,16 +1470,6 @@ _company_lock = threading.Lock()
 _company_table_ready: set = set()  # databases where the table exists (once per database per process)
 
 
-def _company_id(el: Dict[str, Any]) -> str:
-    """Sales Navigator's id for the person's current employer (urn:li:fs_salesCompany:1283 -> "1283")."""
-    for p in (el.get("currentPositions") or [])[:1]:
-        if isinstance(p, dict):
-            company = p.get("company") if isinstance(p.get("company"), dict) else {}
-            cid = str(p.get("companyUrn") or company.get("entityUrn") or "").rsplit(":", 1)[-1]
-            return cid if cid.isdigit() else ""
-    return ""
-
-
 def _company_conn():
     db = LeadDatabase(DB_PATH)
     conn = db._get_connection()
@@ -1491,26 +1480,6 @@ def _company_conn():
         conn.commit()
         _company_table_ready.add(key)
     return conn
-
-
-def _company_website(company_id: str) -> Optional[str]:
-    """The employer's website: None = not looked up yet, "" = looked up and none listed."""
-    if not company_id:
-        return ""
-    with _company_lock:
-        if company_id in _company_sites:
-            return _company_sites[company_id]
-    try:
-        with closing(_company_conn()) as conn:
-            row = conn.execute("SELECT website FROM company_sites WHERE company_id = ?", (company_id,)).fetchone()
-    except Exception as e:
-        logging.warning(f"Company website lookup failed for {company_id}: {e}")
-        return None
-    if row is None:
-        return None
-    with _company_lock:
-        _company_sites[company_id] = row[0] or ""
-    return row[0] or ""
 
 
 def _ingest_worker(elements: List[Dict[str, Any]], page_url: str, last_page: bool = False,
@@ -1740,7 +1709,6 @@ def refine_search(req: RefineRequest):
         current_job, pending_search = slot["job"], slot["pending"]
         if current_job["status"] not in ("waiting", "running") or not (pending_search.get("refine") or pending_search.get("refine_titles")):
             return {"url": None}
-        cities_wanted = pending_search.get("refine") or []
         pending_search["refine"], pending_search["refine_titles"] = [], []
         found = [r for r in req.regions if str(r.get("id") or "").isdigit()]
         got = {(t.get("role") or "").strip().lower(): t for t in req.titles if str(t.get("id") or "").isdigit()}
