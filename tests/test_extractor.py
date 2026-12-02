@@ -1190,3 +1190,27 @@ def test_work_emails_are_never_guessed():
         db = LeadDatabase(os.path.join(tmp_dir, "noguess.db"))
         extractor = SalesNavExtractor(session=None, db=db, enable_jitter=False, dry_run=False)
         assert not hasattr(extractor, "email_finder")
+
+
+def test_several_roles_from_the_form_match_any_of_them():
+    """Roles picked in the Role box are OR'd: a person with any one of them passes the title check."""
+    import app as A
+    req = A.StartJobRequest(role_titles=[{"text": "Java Developer"}, {"text": "Java Full Stack Developer"}])
+    res = A.prepare_search(req)
+    try:
+        assert "error" not in res
+        with A.job_lock:
+            pending = A.ext_jobs[res["job_id"]]["pending"]
+            filters, shown_role = pending["filters"], pending["role"]
+        assert shown_role == "Java Developer, Java Full Stack Developer"  # readable label kept
+        ex = SalesNavExtractor(session=None, db=LeadDatabase(os.path.join(tempfile.mkdtemp(), "t.db")),
+                               enable_jitter=False, find_emails=False)
+        for title in ("Java Developer", "Java Full Stack Developer"):
+            rec = ex.process_raw_lead({"fullName": "Asha Rao", "title": title, "companyName": "Acme",
+                                       "profileUrl": "https://www.linkedin.com/in/asha", "openToWork": True}, filters)
+            assert rec.is_qualified, (title, rec.no_match_reasons)
+        rec = ex.process_raw_lead({"fullName": "Ravi K", "title": "Python Developer", "companyName": "Acme",
+                                   "profileUrl": "https://www.linkedin.com/in/ravi", "openToWork": True}, filters)
+        assert not rec.is_qualified
+    finally:
+        A.stop_extraction(res.get("job_id"))

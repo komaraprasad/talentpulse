@@ -1357,7 +1357,8 @@ def prepare_search(req: StartJobRequest):
         if len(parts) > 1 or parts[0].lower() not in SALESNAV_COUNTRY_IDS:
             canon = r.get("text") or ""
             terms += [parts[0].lower()] + [k for k, v in locations.ALIASES.items() if v == canon and len(k) > 3]
-    filters = SearchFilterParams(role=role, location="; ".join(multi["names"]) or None, regions=list(regions),
+    # " | " tells RoleMatcher the roles are alternatives (OR); the comma-joined `role` is only the label
+    filters = SearchFilterParams(role=" | ".join(roles), location="; ".join(multi["names"]) or None, regions=list(regions),
                                  location_terms=list(dict.fromkeys(terms)),
                                  seniority_levels=[],  # Sales Navigator applies seniority itself, from LinkedIn's data
                                  keywords=base_keywords)
@@ -1545,6 +1546,7 @@ def _ingest_batch(elements: List[Dict[str, Any]], page_url: str, last_page: bool
         if not raw:
             continue
         record = extractor.process_raw_lead(raw, filters, job_id=job_id)
+        record.search_role = ctx.get("role") or record.search_role  # "A, B" in the Lead Explorer, not "A | B"
         if ctx.get("otw_search") and not record.is_open_to_work:
             # Sales Navigator returned this person for "open to work" / #OpenToWork, so it is in their profile,
             # usually the headline, which search results don't include (the About text was checked above)
